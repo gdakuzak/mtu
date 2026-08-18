@@ -338,32 +338,103 @@ async def api_recent(
         clauses.append("date(timestamp) <= ?")
         params.append(date_to)
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
-    params += [limit, offset]
-    with get_conn() as conn:
-        rows = conn.execute(
-            f"""
+    # A repeated prompt is only comparable within the same project and model.
+    # Grouping text globally would mix unrelated usage from different contexts.
+    # Prompts without a preview remain individually inspectable.
+    filtered_sql = f"""
+        WITH filtered AS (
             SELECT id, session_id, project, timestamp, prompt_preview,
                    input_tokens, output_tokens, cache_read_tokens,
-                   cache_creation_tokens, model, cost_usd, estimated
+                   cache_creation_tokens, model, cost_usd, estimated,
+                   CASE
+                       WHEN trim(coalesce(prompt_preview, '')) = '' THEN '__empty__:' || id
+                       ELSE hex(prompt_preview) || ':' || hex(coalesce(project, '')) || ':' || hex(coalesce(model, ''))
+                   END AS group_key
             FROM prompt_logs
             {where}
-            ORDER BY {col} {order}
+        ), grouped AS (
+            SELECT group_key,
+                   MAX(timestamp) AS timestamp,
+                   MIN(coalesce(nullif(project, ''), '—')) AS project,
+                   COUNT(DISTINCT coalesce(nullif(project, ''), '—')) AS project_count,
+                   MIN(coalesce(nullif(model, ''), '—')) AS model,
+                   COUNT(DISTINCT coalesce(nullif(model, ''), '—')) AS model_count,
+                   MAX(prompt_preview) AS prompt_preview,
+                   SUM(input_tokens) AS input_tokens,
+                   SUM(output_tokens) AS output_tokens,
+                   SUM(cache_read_tokens) AS cache_read_tokens,
+                   SUM(cache_creation_tokens) AS cache_creation_tokens,
+                   SUM(cost_usd) AS cost_usd,
+                   COUNT(*) AS prompt_count
+            FROM filtered
+            GROUP BY group_key
+        )
+    """
+    group_sort_cols = {
+        "timestamp": "timestamp",
+        "project": "project",
+        "model": "model",
+        "input_tokens": "input_tokens",
+        "output_tokens": "output_tokens",
+        "cache_read_tokens": "cache_read_tokens",
+        "cost_usd": "cost_usd",
+    }
+    group_col = group_sort_cols[col]
+    with get_conn() as conn:
+        rows = conn.execute(
+            filtered_sql + f"""
+            SELECT * FROM grouped
+            ORDER BY {group_col} {order}, timestamp DESC
             LIMIT ? OFFSET ?
             """,
-            params,
+            [*params, limit, offset],
         ).fetchall()
         total = conn.execute(
-            f"SELECT COUNT(*) FROM prompt_logs {where}",
-            params[:-2],
+            filtered_sql + "SELECT COUNT(*) FROM grouped",
+            params,
         ).fetchone()[0]
+        records_total = conn.execute(
+            filtered_sql + "SELECT COUNT(*) FROM filtered",
+            params,
+        ).fetchone()[0]
+
+        group_keys = [row["group_key"] for row in rows]
+        children_by_key: dict[str, list[dict]] = {key: [] for key in group_keys}
+        if group_keys:
+            placeholders = ", ".join("?" for _ in group_keys)
+            children = conn.execute(
+                filtered_sql + f"""
+                SELECT id, session_id, project, timestamp, prompt_preview,
+                       input_tokens, output_tokens, cache_read_tokens,
+                       cache_creation_tokens, model, cost_usd, estimated, group_key
+                FROM filtered
+                WHERE group_key IN ({placeholders})
+                ORDER BY timestamp DESC
+                """,
+                [*params, *group_keys],
+            ).fetchall()
+            for child in children:
+                children_by_key[child["group_key"]].append(dict(child))
+
     result = []
     ctrl = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
     for r in rows:
         d = dict(r)
         if d.get("prompt_preview"):
             d["prompt_preview"] = ctrl.sub("", d["prompt_preview"])
+        d["prompts"] = children_by_key[d.pop("group_key")]
+        for child in d["prompts"]:
+            if child.get("prompt_preview"):
+                child["prompt_preview"] = ctrl.sub("", child["prompt_preview"])
+            child.pop("group_key", None)
         result.append(d)
-    return {"total": total, "offset": offset, "limit": limit, "items": result}
+    return {
+        "total": total,
+        "records_total": records_total,
+        "offset": offset,
+        "limit": limit,
+        "items": result,
+    }
 
 
 @app.get("/api/prompts/projects")
