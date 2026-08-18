@@ -18,8 +18,11 @@
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
-    .prompt-cell { cursor: pointer; }
-    .prompt-cell:hover .preview-text { color: #a5b4fc; }
+    .prompt-group:hover .preview-text { color: #a5b4fc; }
+    .group-chevron { transition: transform 150ms ease; }
+    .group-chevron.expanded { transform: rotate(90deg); }
+    .prompt-detail { background: rgba(15, 23, 42, 0.45); }
+    .prompt-detail:hover { background: rgba(30, 41, 59, 0.7); }
     #prompt-modal { display: none; }
     #prompt-modal.open { display: flex; }
     #prompt-modal-body { white-space: pre-wrap; word-break: break-word; }
@@ -74,14 +77,6 @@
     <select id="filter-model" onchange="reload()"
       class="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2 py-1.5">
       <option value="" data-i18n="all_models">Todos modelos</option>
-      <option value="gpt-5.5">GPT-5.5</option>
-      <option value="gpt-5.5-codex">GPT-5.5 Codex</option>
-      <option value="gpt-5.4">GPT-5.4</option>
-      <option value="gpt-5.3-codex">GPT-5.3 Codex</option>
-      <option value="gpt-5.3-codex-spark">GPT-5.3 Codex Spark</option>
-      <option value="claude-sonnet-4-6">Sonnet 4.6</option>
-      <option value="claude-opus-4-7">Opus 4.7</option>
-      <option value="claude-haiku-4-5-20251001">Haiku 4.5</option>
     </select>
     <input id="filter-from" type="date" onchange="reload()"
       class="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2 py-1.5">
@@ -117,11 +112,11 @@
               Cache <span id="sort-cache_read_tokens" class="hidden"></span>
             </th>
             <th class="text-right px-4 py-2.5 font-normal cursor-pointer hover:text-slate-300 select-none relative group" onclick="sortBy('cost_usd')">
-              <span data-i18n="col_cost">Custo</span>
+              <span data-i18n="col_credits">Créditos</span>
               <span class="text-amber-500 text-xs ml-0.5 cursor-help">⚠</span>
               <span id="sort-cost_usd" class="hidden"></span>
               <div class="absolute right-0 top-full mt-1 w-72 bg-slate-900 border border-amber-500/40 text-amber-200 text-xs rounded-lg p-3 shadow-xl z-50 hidden group-hover:block pointer-events-none text-left font-normal" data-i18n="cost_disclaimer">
-                ⚠ Previsão baseada nos preços públicos da API Anthropic. O valor real cobrado pelo provedor pode diferir conforme plano, descontos ou taxas adicionais.
+                ⚠ Previsão baseada nos preços públicos da API. O valor real cobrado pelo provedor pode diferir conforme plano, descontos ou taxas adicionais.
               </div>
             </th>
           </tr>
@@ -168,12 +163,17 @@
         loading_more:    'Carregando…',
         no_preview:      'sem preview',
         no_preview_p:    '(sem preview)',
+        prompt_groups:   'prompts',
+        records:         'registros',
+        prompt_uses:     'usos',
+        projects:        'projetos',
+        models:          'modelos',
         full_prompt:     'Prompt completo',
         col_datetime:    'Data/hora',
         col_project:     'Projeto',
         col_model:       'Modelo',
-        col_cost:        'Custo',
-        cost_disclaimer: '⚠ Previsão baseada nos preços públicos da API Anthropic. O valor real cobrado pelo provedor pode diferir conforme plano, descontos ou taxas adicionais.',
+        col_credits:     'Créditos',
+        cost_disclaimer: '⚠ Previsão baseada nos preços públicos da API. O valor real cobrado pelo provedor pode diferir conforme plano, descontos ou taxas adicionais.',
         new_version:     'Nova versão disponível',
         update_btn:      'Atualizar',
       },
@@ -188,12 +188,17 @@
         loading_more:    'Loading…',
         no_preview:      'no preview',
         no_preview_p:    '(no preview)',
+        prompt_groups:   'prompts',
+        records:         'records',
+        prompt_uses:     'uses',
+        projects:        'projects',
+        models:          'models',
         full_prompt:     'Full prompt',
         col_datetime:    'Date/time',
         col_project:     'Project',
         col_model:       'Model',
-        col_cost:        'Cost',
-        cost_disclaimer: '⚠ Forecast based on Anthropic public API prices. Actual charges from your provider may differ by plan, discounts, or additional fees.',
+        col_credits:     'Credits',
+        cost_disclaimer: '⚠ Forecast based on public API prices. Actual charges from your provider may differ by plan, discounts, or additional fees.',
         new_version:     'New version available',
         update_btn:      'Update',
       },
@@ -220,33 +225,11 @@
       reload();
     }
 
-    const MODEL_LABELS = {
-      'gpt-5.5': 'GPT-5.5',
-      'gpt-5.5-codex': 'GPT-5.5 Codex',
-      'gpt-5.4': 'GPT-5.4',
-      'gpt-5.3-codex': 'GPT-5.3 Codex',
-      'gpt-5.3-codex-spark': 'GPT-5.3 Codex Spark',
-      'claude-sonnet-4-6': 'Sonnet',
-      'claude-opus-4-7': 'Opus',
-      'claude-haiku-4-5-20251001': 'Haiku',
-    };
-    const MODEL_COLORS = {
-      'gpt-5.5': 'bg-sky-900/60 text-sky-300',
-      'gpt-5.5-codex': 'bg-sky-900/60 text-sky-300',
-      'gpt-5.4': 'bg-cyan-900/60 text-cyan-300',
-      'gpt-5.3-codex': 'bg-cyan-900/60 text-cyan-300',
-      'gpt-5.3-codex-spark': 'bg-cyan-900/60 text-cyan-300',
-      'claude-sonnet-4-6': 'bg-indigo-900/60 text-indigo-300',
-      'claude-opus-4-7': 'bg-purple-900/60 text-purple-300',
-      'claude-haiku-4-5-20251001': 'bg-emerald-900/60 text-emerald-300',
-    };
-
     function isCodexModel(model) {
       return typeof model === 'string' && model.toLowerCase().includes('codex');
     }
 
     function formatModelLabel(model) {
-      if (MODEL_LABELS[model]) return MODEL_LABELS[model];
       if (!model) return t('unknown');
 
       return model
@@ -263,9 +246,9 @@
     }
 
     function modelColor(model) {
-      if (MODEL_COLORS[model]) return MODEL_COLORS[model];
       if (isCodexModel(model)) return 'bg-cyan-900/60 text-cyan-300';
       if (model && model.startsWith('gpt-')) return 'bg-sky-900/60 text-sky-300';
+      if (model && model.toLowerCase().startsWith('claude-')) return 'bg-indigo-900/60 text-indigo-300';
       return 'bg-slate-700 text-slate-300';
     }
 
@@ -274,6 +257,8 @@
     let currentTotal = 0;
     let sortCol = 'timestamp';
     let sortDir = 'desc';
+    let groupSequence = 0;
+    const renderedGroups = new Map();
 
     const SORT_COLS = ['timestamp','project','model','input_tokens','output_tokens','cache_read_tokens','cost_usd'];
 
@@ -328,6 +313,15 @@
       return text;
     }
 
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
     function getFilters() {
       return {
         project: document.getElementById('filter-project').value,
@@ -349,41 +343,80 @@
 
     const PREVIEW_LIMIT = 80;
 
-    function renderRow(p) {
-      const preview = sanitize(p.prompt_preview || '');
+    function groupLabel(value, count, key) {
+      return count > 1 ? `${count} ${t(key)}` : value || '—';
+    }
+
+    function renderPromptDetail(p, groupId, promptIndex) {
       const modelLabel = formatModelLabel(p.model);
       const modelBadgeColor = modelColor(p.model);
+      return `
+        <tr class="prompt-detail hidden cursor-pointer" data-prompt-detail="${groupId}:${promptIndex}">
+          <td class="px-4 py-2 text-slate-600 whitespace-nowrap">${fmtTs(p.timestamp)}</td>
+          <td class="px-4 py-2 text-slate-500 max-w-[8rem] truncate">${escapeHtml(p.project || '—')}</td>
+          <td class="px-4 py-2"><span class="model-badge ${modelBadgeColor}">${escapeHtml(modelLabel)}</span></td>
+          <td class="px-4 py-2 text-slate-500"><span class="pl-7">${t('full_prompt')}</span></td>
+          <td class="px-4 py-2 text-right text-slate-400">${fmtTokens(p.input_tokens)}</td>
+          <td class="px-4 py-2 text-right text-slate-400">${fmtTokens(p.output_tokens)}</td>
+          <td class="px-4 py-2 text-right text-emerald-700">${fmtTokens(p.cache_read_tokens)}</td>
+          <td class="px-4 py-2 text-right text-amber-500">${fmtCost(p.cost_usd)}</td>
+        </tr>`;
+    }
+
+    function renderGroup(group) {
+      const preview = sanitize(group.prompt_preview || '');
+      const groupId = `group-${groupSequence++}`;
+      renderedGroups.set(groupId, group);
+      const modelLabel = groupLabel(formatModelLabel(group.model), group.model_count, 'models');
+      const modelBadgeColor = group.model_count > 1 ? 'bg-slate-700 text-slate-300' : modelColor(group.model);
       const hasPreview = preview.length > 0;
       const previewShort = preview.length > PREVIEW_LIMIT
         ? preview.substring(0, PREVIEW_LIMIT) + '…'
         : preview;
-      const rowData = JSON.stringify({ preview, p });
+      const promptCount = group.prompt_count || group.prompts.length;
       return `
-        <tr class="hover:bg-slate-800/40 transition-colors prompt-cell cursor-pointer"
-            data-row="${rowData.replace(/"/g, '&quot;')}">
-          <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${fmtTs(p.timestamp)}</td>
-          <td class="px-4 py-2.5 text-slate-400 max-w-[8rem] truncate">${p.project || '—'}</td>
+        <tr class="prompt-group hover:bg-slate-800/40 transition-colors">
+          <td class="px-4 py-2.5 text-slate-500 whitespace-nowrap">${fmtTs(group.timestamp)}</td>
+          <td class="px-4 py-2.5 text-slate-400 max-w-[8rem] truncate">${escapeHtml(groupLabel(group.project, group.project_count, 'projects'))}</td>
           <td class="px-4 py-2.5">
-            <span class="model-badge ${modelBadgeColor}">${modelLabel}</span>
+            <span class="model-badge ${modelBadgeColor}">${escapeHtml(modelLabel)}</span>
           </td>
           <td class="px-4 py-2.5 max-w-xs overflow-hidden">
-            ${hasPreview
-              ? `<span class="preview-text text-slate-300 block truncate" title="${previewShort}">${previewShort}</span>`
-              : `<em class="text-slate-600">${t('no_preview')}</em>`}
+            <button type="button" class="w-full flex items-center gap-2 text-left" data-group-toggle="${groupId}" aria-expanded="false">
+              <svg class="group-chevron w-3 h-3 shrink-0 text-slate-500" data-group-chevron="${groupId}" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span class="min-w-0 flex-1">
+                ${hasPreview
+                  ? `<span class="preview-text text-slate-300 block truncate" title="${escapeHtml(previewShort)}">${escapeHtml(previewShort)}</span>`
+                  : `<em class="text-slate-600">${t('no_preview')}</em>`}
+              </span>
+              <span class="text-slate-500 whitespace-nowrap">${promptCount} ${t('prompt_uses')}</span>
+            </button>
           </td>
-          <td class="px-4 py-2.5 text-right text-slate-300">${fmtTokens(p.input_tokens)}</td>
-          <td class="px-4 py-2.5 text-right text-slate-300">${fmtTokens(p.output_tokens)}</td>
-          <td class="px-4 py-2.5 text-right text-emerald-600">${fmtTokens(p.cache_read_tokens)}</td>
-          <td class="px-4 py-2.5 text-right text-amber-400">${fmtCost(p.cost_usd)}</td>
+          <td class="px-4 py-2.5 text-right text-slate-300">${fmtTokens(group.input_tokens)}</td>
+          <td class="px-4 py-2.5 text-right text-slate-300">${fmtTokens(group.output_tokens)}</td>
+          <td class="px-4 py-2.5 text-right text-emerald-600">${fmtTokens(group.cache_read_tokens)}</td>
+          <td class="px-4 py-2.5 text-right text-amber-400">${fmtCost(group.cost_usd)}</td>
         </tr>
+        ${group.prompts.map((p, index) => renderPromptDetail(p, groupId, index)).join('')}
       `;
     }
 
     document.getElementById('prompts-body').addEventListener('click', function(e) {
-      const row = e.target.closest('tr[data-row]');
+      const toggle = e.target.closest('[data-group-toggle]');
+      if (toggle) {
+        const groupId = toggle.dataset.groupToggle;
+        const expanded = toggle.getAttribute('aria-expanded') === 'true';
+        toggle.setAttribute('aria-expanded', String(!expanded));
+        document.querySelector(`[data-group-chevron="${groupId}"]`).classList.toggle('expanded', !expanded);
+        document.querySelectorAll(`[data-prompt-detail^="${groupId}:"]`)
+          .forEach(row => row.classList.toggle('hidden', expanded));
+        return;
+      }
+      const row = e.target.closest('tr[data-prompt-detail]');
       if (!row) return;
-      const { preview, p } = JSON.parse(row.dataset.row);
-      openModal(preview, p);
+      const [groupId, promptIndex] = row.dataset.promptDetail.split(':');
+      const p = renderedGroups.get(groupId)?.prompts[Number(promptIndex)];
+      if (p) openModal(sanitize(p.prompt_preview || ''), p);
     });
 
     async function reload() {
@@ -394,12 +427,14 @@
       document.getElementById('load-more-wrap').classList.add('hidden');
       const data = await fetch(buildUrl(0)).then(r => r.json());
       currentTotal = data.total;
-      document.getElementById('total-count').textContent = `${data.total} prompts`;
+      groupSequence = 0;
+      renderedGroups.clear();
+      document.getElementById('total-count').textContent = `${data.total} ${t('prompt_groups')} · ${data.records_total} ${t('records')}`;
       if (!data.items.length) {
         document.getElementById('prompts-body').innerHTML =
           `<tr><td colspan="8" class="text-center py-12 text-slate-500">${t('no_prompts')}</td></tr>`;
       } else {
-        document.getElementById('prompts-body').innerHTML = data.items.map(renderRow).join('');
+        document.getElementById('prompts-body').innerHTML = data.items.map(renderGroup).join('');
         offset = data.items.length;
         if (offset < currentTotal) {
           document.getElementById('load-more-wrap').classList.remove('hidden');
@@ -414,7 +449,7 @@
       btn.textContent = t('loading_more');
       btn.disabled = true;
       const data = await fetch(buildUrl(offset)).then(r => r.json());
-      document.getElementById('prompts-body').insertAdjacentHTML('beforeend', data.items.map(renderRow).join(''));
+      document.getElementById('prompts-body').insertAdjacentHTML('beforeend', data.items.map(renderGroup).join(''));
       offset += data.items.length;
       btn.textContent = t('load_more');
       btn.disabled = false;
@@ -435,7 +470,6 @@
       document.getElementById('prompt-modal-body').textContent = text || t('no_preview_p');
       const locale = LANG === 'pt' ? 'pt-BR' : 'en-US';
       const ts = p.timestamp ? new Date(p.timestamp).toLocaleString(locale) : '';
-      const model = MODEL_LABELS[p.model] || p.model;
       document.getElementById('modal-meta').textContent =
         [ts, p.project, formatModelLabel(p.model)].filter(Boolean).join(' · ');
       document.getElementById('prompt-modal').classList.add('open');
@@ -464,18 +498,15 @@
     async function loadModels() {
       const models = await fetch('/api/prompts/models').then(r => r.json());
       const sel = document.getElementById('filter-model');
-      const current = new Set(Array.from(sel.querySelectorAll('option')).map(o => o.value));
-
-      models
-        .filter(m => m && !current.has(m))
-        .sort()
-        .forEach(m => {
+      const selected = sel.value;
+      sel.replaceChildren(sel.querySelector('option'));
+      models.filter(Boolean).sort().forEach(m => {
           const opt = document.createElement('option');
           opt.value = m;
           opt.textContent = formatModelLabel(m);
           sel.appendChild(opt);
-          current.add(m);
         });
+      sel.value = models.includes(selected) ? selected : '';
     }
 
     applyLang();

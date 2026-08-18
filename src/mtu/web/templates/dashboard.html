@@ -103,7 +103,7 @@
           <span class="text-amber-500 text-xs cursor-help" title="">⚠</span>
         </div>
         <div id="stat-cost" class="stat-value text-2xl font-bold text-amber-400">—</div>
-        <div class="text-slate-500 text-xs mt-1" data-i18n="based_on_pricing">baseado em API pricing</div>
+        <div class="text-slate-500 text-xs mt-1" data-i18n="based_on_pricing">baseado na tabela de preços</div>
         <div class="absolute top-full left-0 mt-2 w-72 bg-slate-900 border border-amber-500/40 text-amber-200 text-xs rounded-lg p-3 shadow-xl z-50 hidden group-hover:block pointer-events-none" data-i18n-html="cost_disclaimer"></div>
       </div>
       <div class="card p-4">
@@ -113,10 +113,10 @@
       </div>
     </div>
 
-    <!-- Claude Rate Limits -->
+    <!-- Provider Rate Limits -->
     <div class="card p-4" id="rate-limits-card">
       <div class="flex items-center justify-between mb-3">
-        <div class="text-slate-400 text-xs font-semibold tracking-wide" data-i18n="rate_limits_title">Limites Claude (plano)</div>
+        <div class="text-slate-400 text-xs font-semibold tracking-wide" data-i18n="rate_limits_title">Limites do provedor</div>
         <span id="rate-limits-updated" class="text-slate-600 text-xs"></span>
       </div>
       <div class="space-y-4" id="rate-limits-body">
@@ -196,7 +196,7 @@
         tokens_today:     'Tokens hoje',
         cost_today:       'Custo estimado hoje',
         sessions_today:   'Sessões hoje',
-        based_on_pricing: 'baseado em API pricing',
+        based_on_pricing: 'baseado na tabela de preços',
         no_limit:         'sem limite configurado',
         of_limit:         'do limite',
         tokens_per_day:   'Tokens por dia',
@@ -226,8 +226,8 @@
         sync_cache:       'Sincronize para ver stats de cache.',
         no_project_use:   'Sem dados por projeto. Clique em sincronizar para importar históricos locais.',
         prompts_label:    'prompts',
-        cost_disclaimer:  '⚠ Previsão baseada nos preços públicos da API Anthropic. O valor real cobrado pelo provedor pode diferir conforme plano, descontos ou taxas adicionais.',
-        rate_limits_title:  'Limites Claude (plano)',
+        cost_disclaimer:  '⚠ Previsão baseada nos preços públicos da API. O valor real cobrado pelo provedor pode diferir conforme plano, descontos ou taxas adicionais.',
+        rate_limits_title:  'Limites do provedor',
         rate_limits_loading:'Carregando limites…',
         rate_limits_unavail:'Não foi possível obter limites.',
         rl_session:         'Sessão atual (5h)',
@@ -245,7 +245,7 @@
         tokens_today:     'Tokens today',
         cost_today:       'Est. cost today',
         sessions_today:   'Sessions today',
-        based_on_pricing: 'based on API pricing',
+        based_on_pricing: 'based on price table',
         no_limit:         'no limit configured',
         of_limit:         'of limit',
         tokens_per_day:   'Tokens per day',
@@ -275,8 +275,8 @@
         sync_cache:       'Sync to see cache stats.',
         no_project_use:   'No project data. Click sync to import local histories.',
         prompts_label:    'prompts',
-        cost_disclaimer:  '⚠ Forecast based on Anthropic public API prices. Actual charges from your provider may differ by plan, discounts, or additional fees.',
-        rate_limits_title:  'Claude limits (plan)',
+        cost_disclaimer:  '⚠ Forecast based on public API prices. Actual charges from your provider may differ by plan, discounts, or additional fees.',
+        rate_limits_title:  'Provider limits',
         rate_limits_loading:'Loading limits…',
         rate_limits_unavail:'Could not fetch limits.',
         rl_session:         'Current session (5h)',
@@ -375,10 +375,15 @@
     async function loadRateLimits() {
       const rl = await fetch('/api/stats/rate-limits').then(r => r.json());
       const body = document.getElementById('rate-limits-body');
+      const title = document.querySelector('[data-i18n="rate_limits_title"]');
+      title.textContent = t('rate_limits_title');
       if (rl.error || !rl.session_5h) {
         body.innerHTML = `<div class="text-slate-600 text-xs">${rl.error || t('rate_limits_unavail')}</div>`;
         return;
       }
+
+      const providerTitle = [rl.provider, rl.model].filter(Boolean).join(' · ');
+      title.textContent = providerTitle || t('rate_limits_title');
 
       function fmtReset(isoStr) {
         if (!isoStr) return '—';
@@ -438,23 +443,7 @@
       const el = document.getElementById('cache-stats');
       el.innerHTML = '';
 
-      const modelLabels = {
-        'gpt-5.5': 'GPT-5.5',
-        'gpt-5.5-codex': 'GPT-5.5 Codex',
-        'gpt-5.4': 'GPT-5.4',
-        'gpt-5.3-codex': 'GPT-5.3 Codex',
-        'gpt-5.3-codex-spark': 'GPT-5.3 Codex Spark',
-        'claude-sonnet-4-6': 'Sonnet 4.6',
-        'claude-haiku-4-5-20251001': 'Haiku 4.5',
-        'claude-opus-4-7': 'Opus 4.7',
-      };
-
-      function isCodexModel(model) {
-        return typeof model === 'string' && model.toLowerCase().includes('codex');
-      }
-
       function formatModelLabel(model) {
-        if (modelLabels[model]) return modelLabels[model];
         if (!model) return t('unknown');
 
         return model
