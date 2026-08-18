@@ -1,6 +1,5 @@
 import sqlite3
 import os
-import re
 from pathlib import Path
 
 DB_PATH = Path(os.environ.get("MTU_DB_PATH", os.path.expanduser("~/.claude/mtu.db")))
@@ -41,32 +40,14 @@ PRICING = {
     },
 }
 
-
 MODEL_ALIASES = {
-    "gpt-5.3-codex-spark": "gpt-5.3-codex",
 }
 
 
 def normalize_model(model: str) -> str:
-    normalized_model = MODEL_ALIASES.get(model, model)
-    if normalized_model in PRICING:
-        return normalized_model
-
-    lowered = (normalized_model or "").strip().lower()
-    if "-codex" in lowered:
-        m = re.match(r"^gpt-(\d+\.\d+)", lowered)
-        if m:
-            candidate = f"gpt-{m.group(1)}-codex"
-            if candidate in PRICING:
-                return candidate
-        # fallback de segurança para qualquer variação de codex
-        if "5.5" in lowered and "gpt-5.5-codex" in PRICING:
-            return "gpt-5.5-codex"
-        if "5.3" in lowered and "gpt-5.3-codex" in PRICING:
-            return "gpt-5.3-codex"
-        return "gpt-5.3-codex"
-
-    return normalized_model
+    """Keep the model reported by each provider; only apply explicit aliases."""
+    cleaned_model = (model or "").strip()
+    return MODEL_ALIASES.get(cleaned_model, cleaned_model)
 
 
 def calc_cost(model: str, input_t: int, output_t: int, cache_read: int = 0, cache_create: int = 0) -> float:
@@ -132,5 +113,14 @@ def init_db() -> None:
         CREATE INDEX IF NOT EXISTS idx_pl_project   ON prompt_logs(project);
         CREATE INDEX IF NOT EXISTS idx_pl_timestamp ON prompt_logs(timestamp);
         CREATE INDEX IF NOT EXISTS idx_pl_session   ON prompt_logs(session_id);
+        -- Older MTU releases could import the same Codex token event twice.
+        -- Keep the first copy before making future imports idempotent.
+        DELETE FROM prompt_logs
+        WHERE id NOT IN (
+            SELECT MIN(id) FROM prompt_logs
+            GROUP BY session_id, timestamp, model
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_pl_turn
+            ON prompt_logs(session_id, timestamp, model);
         CREATE INDEX IF NOT EXISTS idx_ds_date      ON daily_stats(date);
         """)

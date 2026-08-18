@@ -17,8 +17,30 @@ CODEX_DIR = Path(os.environ.get("MTU_CODEX_DIR", os.path.expanduser("~/.codex"))
 CODEX_SESSIONS_DIR = CODEX_DIR / "sessions"
 
 
+def _latest_claude_model() -> str | None:
+    """Return the newest Claude model observed locally, without a fixed model list."""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT model FROM (
+                SELECT model, timestamp AS observed_at FROM prompt_logs
+                UNION ALL
+                SELECT model, date AS observed_at FROM daily_stats
+            )
+            WHERE lower(model) LIKE 'claude-%'
+            ORDER BY observed_at DESC
+            LIMIT 1
+            """
+        ).fetchone()
+    return row["model"] if row else None
+
+
 def fetch_rate_limits() -> dict:
-    """Fetch current rate limit utilization from Anthropic API using Claude Code OAuth token."""
+    """Fetch Claude plan limits using the most recently mapped Claude model."""
+    model = _latest_claude_model()
+    if not model:
+        return {"error": "no Claude model mapped"}
+
     if not CREDENTIALS_FILE.exists():
         return {"error": "credentials not found"}
 
@@ -31,7 +53,7 @@ def fetch_rate_limits() -> dict:
         return {"error": "failed to read credentials"}
 
     payload = json.dumps({
-        "model": "claude-haiku-4-5-20251001",
+        "model": model,
         "max_tokens": 1,
         "messages": [{"role": "user", "content": "x"}],
     }).encode()
@@ -62,6 +84,8 @@ def fetch_rate_limits() -> dict:
             return None
 
     result = {
+        "provider": "Anthropic",
+        "model": model,
         "status": hdrs.get("anthropic-ratelimit-unified-status"),
         "representative_claim": hdrs.get("anthropic-ratelimit-unified-representative-claim"),
         "session_5h": {
